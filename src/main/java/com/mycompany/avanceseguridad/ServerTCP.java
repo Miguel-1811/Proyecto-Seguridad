@@ -8,6 +8,10 @@ import DAO.UsuarioDAO;
 import java.sql.SQLException;
 
 import Control.Validaciones;
+import DAO.CandidatoDAO;
+import DAO.EleccionDAO;
+import DAO.PadronDAO;
+import DAO.VotoDAO;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -22,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,6 +51,14 @@ public class ServerTCP {
             = new ConcurrentHashMap<>();
 
     private final UsuarioDAO usuarioDAO = new UsuarioDAO();
+    
+    private final EleccionDAO eleccionDAO = new EleccionDAO();
+    
+    private final CandidatoDAO candidatoDAO = new CandidatoDAO();
+    
+    private final PadronDAO padronDAO = new PadronDAO();
+    
+    private final VotoDAO votoDAO = new VotoDAO();
 
     private ServerSocket serverSocket;
 
@@ -231,7 +244,7 @@ public class ServerTCP {
 
                 mostrarEstado();
 
-                broadcast("[SISTEMA] " + username + " se ha conectado.");
+                //broadcast("[SISTEMA] " + username + " se ha conectado.");
 
                 String linea;
 
@@ -312,6 +325,328 @@ public class ServerTCP {
                     }
                     //------------------------------------------------------------------------------------
                     //AQUI TERMINA
+                    
+                    // --- GESTIÓN DE PADRÓN ELECTORAL ---
+                    if (linea.startsWith("ASIGNAR_PADRON|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        String[] partes = linea.split("\\|", 3);
+                        if (partes.length != 3) {
+                            enviar("ERROR|DATOS_INVALIDOS");
+                            continue;
+                        }
+                        try {
+                            int idEleccion = Integer.parseInt(partes[1]);
+                            int idUsuario = Integer.parseInt(partes[2]);
+                            String res = padronDAO.asignarVotante(idEleccion, idUsuario);
+                            if ("OK".equals(res)) {
+                                System.out.println("[PADRON] Usuario " + idUsuario + " asignado a eleccion " + idEleccion);
+                                enviar("OK|ASIGNADO_PADRON");
+                            } else {
+                                enviar(res);
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            if (ex.getErrorCode() == 1062) {
+                                enviar("ERROR|YA_ESTA_EN_PADRON");
+                            } else {
+                                enviar("ERROR|ERROR_BASE_DATOS");
+                            }
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("LISTAR_PADRON|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            int idEleccion = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            List<String> lista = padronDAO.listarPadronPorEleccion(idEleccion);
+                            if (lista.isEmpty()) {
+                                enviar("PADRON|VACIO");
+                            } else {
+                                enviar("PADRON|" + String.join("#", lista));
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("REMOVER_PADRON|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            int idPadron = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            String res = padronDAO.removerDelPadron(idPadron);
+                            if ("OK".equals(res)) {
+                                enviar("OK|REMOVIDO_PADRON");
+                            } else {
+                                enviar(res);
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+                    
+                    // --- RESULTADOS, VERIFICACIÓN DE INTEGRIDAD Y BITÁCORA ---
+                    if (linea.startsWith("RESULTADOS_ELECCION|")) {
+                        try {
+                            int idEleccion = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            String estado = eleccionDAO.obtenerEstado(idEleccion);
+                            if (estado == null) {
+                                enviar("ERROR|ELECCION_NO_EXISTE");
+                                continue;
+                            }
+                            // Si es votante, solo puede ver si está CERRADA o PUBLICADA
+                            if (!"ADMINISTRADOR".equals(rol) && !"CERRADA".equals(estado) && !"PUBLICADA".equals(estado)) {
+                                enviar("ERROR|ELECCION_AUN_NO_CERRADA");
+                                continue;
+                            }
+                            List<String> conteo = votoDAO.obtenerConteoPorEleccion(idEleccion);
+                            List<String> hashes = votoDAO.listarHashesPorEleccion(idEleccion);
+                            String strConteo = conteo.isEmpty() ? "VACIO" : String.join("#", conteo);
+                            String strHashes = hashes.isEmpty() ? "VACIO" : String.join("#", hashes);
+                            enviar("RESULTADOS|" + estado + "|" + strConteo + "|" + strHashes);
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("VERIFICAR_CADENA|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            int idEleccion = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            String resultado = votoDAO.verificarIntegridadCadena(idEleccion);
+                            enviar("CADENA|" + resultado);
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.equals("LISTAR_BITACORA")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            List<String> logs = votoDAO.listarBitacora();
+                            if (logs.isEmpty()) {
+                                enviar("BITACORA|VACIO");
+                            } else {
+                                enviar("BITACORA|" + String.join("#", logs));
+                            }
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+                    
+                    // --- GESTIÓN DE CANDIDATOS ---
+                    if (linea.startsWith("CREAR_CANDIDATO|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        String[] partes = linea.split("\\|", 4);
+                        if (partes.length != 4) {
+                            enviar("ERROR|DATOS_INVALIDOS");
+                            continue;
+                        }
+                        try {
+                            int idEleccion = Integer.parseInt(partes[1]);
+                            String nombre = Validaciones.sanitizacion(partes[2]);
+                            String desc = Validaciones.sanitizacion(partes[3]);
+                            if (nombre.isEmpty() || nombre.length() > 100) {
+                                enviar("ERROR|NOMBRE_INVALIDO");
+                                continue;
+                            }
+                            String res = candidatoDAO.registrarCandidato(idEleccion, nombre, desc);
+                            if ("OK".equals(res)) {
+                                System.out.println("[CANDIDATO CREADO] " + nombre + " en eleccion " + idEleccion);
+                                enviar("OK|CANDIDATO_CREADO");
+                            } else {
+                                enviar(res);
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("LISTAR_CANDIDATOS|")) {
+                        try {
+                            int idEleccion = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            List<String> lista = candidatoDAO.listarCandidatosPorEleccion(idEleccion);
+                            if (lista.isEmpty()) {
+                                enviar("CANDIDATOS|VACIO");
+                            } else {
+                                enviar("CANDIDATOS|" + String.join("#", lista));
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("ELIMINAR_CANDIDATO|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            int idCandidato = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            String res = candidatoDAO.eliminarCandidato(idCandidato);
+                            if ("OK".equals(res)) {
+                                System.out.println("[CANDIDATO ELIMINADO] ID " + idCandidato);
+                                enviar("OK|CANDIDATO_ELIMINADO");
+                            } else {
+                                enviar(res);
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+                    
+                    
+                    if (linea.equals("LISTAR_USUARIOS")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            List<String> lista = usuarioDAO.listarUsuarios();
+                            if (lista.isEmpty()) {
+                                enviar("USUARIOS|VACIO");
+                            } else {
+                                enviar("USUARIOS|" + String.join("#", lista));
+                            }
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("DESBLOQUEAR_USUARIO|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        try {
+                            int idUsr = Integer.parseInt(linea.split("\\|", 2)[1]);
+                            if (usuarioDAO.desbloquearUsuario(idUsr)) {
+                                System.out.println("[USUARIO DESBLOQUEADO] ID " + idUsr + " por " + username);
+                                enviar("OK|DESBLOQUEADO");
+                            } else {
+                                enviar("ERROR|NO_ENCONTRADO");
+                            }
+                        } catch (Exception ex) {
+                            enviar("ERROR|DATOS_INVALIDOS");
+                        }
+                        continue;
+                    }
+                    
+                    
+                    // --- GESTIÓN DE ELECCIONES ---
+                    if (linea.startsWith("CREAR_ELECCION|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        String[] partes = linea.split("\\|", 3);
+                        if (partes.length != 3) {
+                            enviar("ERROR|DATOS_INVALIDOS");
+                            continue;
+                        }
+                        String nombre = Validaciones.sanitizacion(partes[1]);
+                        String desc = Validaciones.sanitizacion(partes[2]);
+                        if (nombre.isEmpty() || nombre.length() > 100) {
+                            enviar("ERROR|NOMBRE_INVALIDO");
+                            continue;
+                        }
+                        try {
+                            boolean ok = eleccionDAO.crearEleccion(nombre, desc);
+                            if (ok) {
+                                System.out.println("[ELECCION CREADA] " + nombre + " por " + username);
+                                enviar("OK|ELECCION_CREADA");
+                            } else {
+                                enviar("ERROR|NO_SE_PUDO_CREAR");
+                            }
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.equals("LISTAR_ELECCIONES")) {
+                        try {
+                            List<String> lista = eleccionDAO.listarElecciones();
+                            if (lista.isEmpty()) {
+                                enviar("ELECCIONES|VACIO");
+                            } else {
+                                enviar("ELECCIONES|" + String.join("#", lista));
+                            }
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
+
+                    if (linea.startsWith("CAMBIAR_ESTADO_ELECCION|")) {
+                        if (!"ADMINISTRADOR".equals(rol)) {
+                            enviar("ERROR|ACCESO_DENEGADO");
+                            continue;
+                        }
+                        String[] partes = linea.split("\\|", 3);
+                        if (partes.length != 3) {
+                            enviar("ERROR|DATOS_INVALIDOS");
+                            continue;
+                        }
+                        try {
+                            int idEleccion = Integer.parseInt(partes[1]);
+                            String nuevoEstado = partes[2].trim();
+                            String res = eleccionDAO.cambiarEstado(idEleccion, nuevoEstado);
+                            if ("OK".equals(res)) {
+                                System.out.println("[ELECCION " + idEleccion + "] Cambio a " + nuevoEstado + " por " + username);
+                                enviar("OK|ESTADO_ACTUALIZADO");
+                            } else {
+                                enviar(res);
+                            }
+                        } catch (NumberFormatException e) {
+                            enviar("ERROR|ID_INVALIDO");
+                        } catch (SQLException ex) {
+                            enviar("ERROR|ERROR_BASE_DATOS");
+                        }
+                        continue;
+                    }
 
                     if (linea.startsWith("MSG|")) {
 
@@ -345,7 +680,7 @@ public class ServerTCP {
 
                     clientes.remove(username, this);
 
-                    broadcast("[SISTEMA] " + username + " ha salido.");
+                    //broadcast("[SISTEMA] " + username + " ha salido.");
                 }
 
                 try {

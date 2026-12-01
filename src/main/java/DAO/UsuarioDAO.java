@@ -78,4 +78,38 @@ public class UsuarioDAO {
             return ps.executeUpdate() > 0;
         }
     }
+    
+    /**
+     * Devuelve filas formateadas como: id;usuario;correo;rol;intentos;bloqueado
+     */
+    public java.util.List<String> listarUsuarios() throws SQLException {
+        java.util.List<String> lista = new java.util.ArrayList<>();
+        String sql = "SELECT id_usuario, usuario, correo, rol, intentos_fallidos, bloqueo_hasta "
+                   + "FROM usuario ORDER BY id_usuario ASC";
+        try (Connection con = ConexionBD.conectar();
+             PreparedStatement ps = con.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                int id = rs.getInt("id_usuario");
+                String usr = rs.getString("usuario");
+                String cor = rs.getString("correo");
+                String rol = rs.getString("rol");
+                int intentos = rs.getInt("intentos_fallidos");
+                java.sql.Timestamp blq = rs.getTimestamp("bloqueo_hasta");
+                String estadoBloqueo = (blq != null && blq.toLocalDateTime().isAfter(java.time.LocalDateTime.now()))
+                        ? "BLOQUEADO" : "ACTIVO";
+                lista.add(id + ";" + usr + ";" + cor + ";" + rol + ";" + intentos + ";" + estadoBloqueo);
+            }
+        }
+        return lista;
+    }
+
+    public boolean desbloquearUsuario(int idUsuario) throws SQLException {
+        String sql = "UPDATE usuario SET intentos_fallidos = 0, bloqueo_hasta = NULL WHERE id_usuario = ?";
+        try (Connection con = ConexionBD.conectar();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, idUsuario);
+            return ps.executeUpdate() > 0;
+        }
+    }
 }

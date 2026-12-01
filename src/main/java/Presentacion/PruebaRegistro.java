@@ -47,10 +47,8 @@ public class PruebaRegistro {
             );
 
         } catch (Exception ex) {
-
-            System.out.println(
-                    "No fue posible crear el administrador."
-            );
+            System.out.println("No fue posible crear el administrador: " + ex.getMessage());
+            ex.printStackTrace();
         }
     }
     

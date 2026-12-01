@@ -176,70 +176,50 @@ public class Login extends javax.swing.JFrame {
 
             @Override
             protected void done() {
-
                 btnConectar.setEnabled(true);
 
                 try {
-
                     String respuesta = get();
 
                     System.out.println("================================");
-                    System.out.println("RESPUESTA RECIBIDA:");
-                    System.out.println("[" + respuesta + "]");
-
-                    String[] datos = respuesta.split("\\|", 3);
-
-                    System.out.println("CANTIDAD DE CAMPOS: " + datos.length);
-
-                    for (int i = 0; i < datos.length; i++) {
-                        System.out.println("Campo " + i + ": [" + datos[i] + "]");
-                    }
-
+                    System.out.println("RESPUESTA RECIBIDA: [" + respuesta + "]");
                     System.out.println("================================");
 
-//                    if (respuesta.startsWith("OK|")) {
-//                        //CAMBIAR ESTO POR SI NO FUNCIONA
-//                        System.out.println("RESPUESTA DEL SERVIDOR: [" + respuesta + "]");
-//
-//                        String[] datos = respuesta.split("\\|", 3);
-//
-//                        System.out.println("CANTIDAD DE DATOS: " + datos.length);
-//                        // HASTA AQUI
-//
-//                        if (datos.length != 3) {
-//                            JOptionPane.showMessageDialog(Login.this, "Respuesta inválida del servidor.");
-//                            cliente.salir();
-//                            return;
-//                        }
-//
-//                        String usuarioServidor = datos[1];
-//                        String rol = datos[2];
-//
-//                        lblEstado.setText("Acceso autorizado");
-//                        txtClave.setText("");
-//
-//                        if (rol.equals("ADMINISTRADOR")) {
-//                            PanelAdministrador panel = new PanelAdministrador(cliente, usuarioServidor);
-//                            panel.setVisible(true);
-//                        } else if (rol.equals("VOTANTE")) {
-//                            PanelVotante panel = new PanelVotante(cliente, usuarioServidor);
-//                            panel.setVisible(true);
-//                        } else {
-//                            JOptionPane.showMessageDialog(Login.this, "Rol no reconocido.");
-//                            cliente.salir();
-//                            return;
-//                        }
-//
-//                        dispose();
-//                    } else {
-//                        mostrarError(respuesta);
-//                        lblEstado.setText("Conexión rechazada");
-//                        cliente.salir();
-//                    }
+                    if (respuesta.startsWith("OK|")) {
+                        String[] datos = respuesta.split("\\|", 3);
+
+                        if (datos.length != 3) {
+                            JOptionPane.showMessageDialog(Login.this, "Respuesta inválida del servidor.");
+                            cliente.salir();
+                            return;
+                        }
+
+                        String usuarioServidor = datos[1];
+                        String rol = datos[2];
+
+                        lblEstado.setText("Acceso autorizado");
+                        txtClave.setText("");
+
+                        if (rol.equals("ADMINISTRADOR")) {
+                            PanelAdministrador panel = new PanelAdministrador(cliente, usuarioServidor);
+                            panel.setVisible(true);
+                        } else if (rol.equals("VOTANTE")) {
+                            PanelVotante panel = new PanelVotante(cliente, usuarioServidor);
+                            panel.setVisible(true);
+                        } else {
+                            JOptionPane.showMessageDialog(Login.this, "Rol no reconocido.");
+                            cliente.salir();
+                            return;
+                        }
+
+                        dispose();
+                    } else {
+                        mostrarError(respuesta);
+                        lblEstado.setText("Conexión rechazada");
+                        cliente.salir();
+                    }
                 } catch (Exception ex) {
-
                     cliente.salir();
-
                     lblEstado.setText("Error de conexión");
 
                     JOptionPane.showMessageDialog(
@@ -252,9 +232,7 @@ public class Login extends javax.swing.JFrame {
                     );
                 }
             }
-
         }.execute();
-
     }
 
     private void mostrarError(String respuesta) {

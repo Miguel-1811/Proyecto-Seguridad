@@ -23,6 +23,11 @@ public class PanelAdministrador extends javax.swing.JFrame {
 
         this.cliente = cliente;
         this.usuario = usuarioServidor;
+        
+        btnUsuarios.addActionListener(e -> new GestionVotantes(cliente).setVisible(true));
+        btnCandidatos.addActionListener(e -> new GestionCandidatos(cliente).setVisible(true));
+        btnPadron.addActionListener(e -> new GestionPadron(cliente).setVisible(true));
+        btnResultados.addActionListener(e -> new ResultadosAdmin(cliente).setVisible(true));
     }
 
     /**

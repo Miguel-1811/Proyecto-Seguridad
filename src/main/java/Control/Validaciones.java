@@ -35,10 +35,9 @@ public class Validaciones {
         return s != null && CLAVE.matcher(s).matches();
     }
     
-    public static String sanitizacion(String ex){
-        if (ex == null) {
-            return "";
-        }
-        return ex.replaceAll("\\p{Cntrl}<>\"'&;|\\\\]", "").trim();
+    public static String sanitizacion(String ex) 
+    {
+        if (ex == null) return "";
+        return ex.replaceAll("[\\p{Cntrl}<>\"'&;|\\\\]", "").trim();
     }
 }

@@ -13,12 +13,12 @@ import java.sql.SQLException;
 public class ConexionBD {
     private static final String URL =
             "jdbc:mysql://localhost:3306/votacion"
-            + "?useSSL=false&serverTimezone=America/Mexico_City";
+            + "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Mexico_City";
 
     private static final String USUARIO = "root";
 
     // Coloca aquí la contraseña de tu MySQL
-    private static final String CLAVE = "admin";
+    private static final String CLAVE = "contra";
 
     public static Connection conectar() throws SQLException {
 

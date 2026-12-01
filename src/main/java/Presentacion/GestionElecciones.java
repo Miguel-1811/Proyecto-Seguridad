@@ -5,6 +5,10 @@
 package Presentacion;
 
 import Entidades.ClienteTCP;
+import java.io.IOException;
+import javax.swing.JOptionPane;
+import javax.swing.SwingWorker;
+import javax.swing.table.DefaultTableModel;
 
 /**
  *
@@ -12,11 +16,175 @@ import Entidades.ClienteTCP;
  */
 public class GestionElecciones extends javax.swing.JFrame {
 
+    private final ClienteTCP cliente;
     /**
      * Creates new form GestioElecciones
      */
     public GestionElecciones(ClienteTCP cliente) {
+        this.cliente = cliente;
         initComponents();
+        setLocationRelativeTo(null);
+        // Evita que al cerrar esta ventana se cierre todo el programa
+        setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+
+        configurarTablaYEventos();
+        cargarElecciones();
+    }
+    
+    private void configurarTablaYEventos() {
+        // Hacer la tabla de solo lectura
+        DefaultTableModel modelo = new DefaultTableModel(
+                new Object[][]{},
+                new String[]{"ID", "Nombre", "Descripción", "Estado"}
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        tablaElecciones.setModel(modelo);
+
+        // Actualizar lblEstado al seleccionar una fila
+        tablaElecciones.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                int fila = tablaElecciones.getSelectedRow();
+                if (fila >= 0) {
+                    String estado = tablaElecciones.getValueAt(fila, 3).toString();
+                    lblEstado.setText("Estado: " + estado);
+                } else {
+                    lblEstado.setText("Estado: Sin seleccionar");
+                }
+            }
+        });
+
+        // Conectar botones (jButton1 es "Crear Eleccion")
+        jButton1.addActionListener(e -> crearEleccion());
+        btnActualizar.addActionListener(e -> cargarElecciones());
+        btnAbrir.addActionListener(e -> cambiarEstadoSeleccionado("ABIERTA"));
+        btnCerrar.addActionListener(e -> cambiarEstadoSeleccionado("CERRADA"));
+        btnPublicar.addActionListener(e -> cambiarEstadoSeleccionado("PUBLICADA"));
+    }
+
+    private void crearEleccion() {
+        String nombre = txtNombre.getText().trim();
+        String desc = txtCescripcion.getText().trim();
+
+        if (nombre.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Ingresa un nombre para la elección.", "Validación", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        jButton1.setEnabled(false);
+
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws IOException {
+                return cliente.solicitar("CREAR_ELECCION|" + nombre + "|" + desc);
+            }
+
+            @Override
+            protected void done() {
+                jButton1.setEnabled(true);
+                try {
+                    String resp = get();
+                    if (resp.startsWith("OK|")) {
+                        JOptionPane.showMessageDialog(GestionElecciones.this, "Elección creada en estado BORRADOR.");
+                        txtNombre.setText("");
+                        txtCescripcion.setText("");
+                        cargarElecciones();
+                    } else {
+                        JOptionPane.showMessageDialog(GestionElecciones.this, "Error: " + resp, "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(GestionElecciones.this, "Error de comunicación: " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void cargarElecciones() {
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws IOException {
+                return cliente.solicitar("LISTAR_ELECCIONES");
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    String resp = get();
+                    DefaultTableModel modelo = (DefaultTableModel) tablaElecciones.getModel();
+                    modelo.setRowCount(0);
+                    lblEstado.setText("Estado: Sin seleccionar");
+
+                    if (resp.equals("ELECCIONES|VACIO")) {
+                        return;
+                    }
+                    if (resp.startsWith("ELECCIONES|")) {
+                        String payload = resp.substring("ELECCIONES|".length());
+                        String[] filas = payload.split("#");
+                        for (String f : filas) {
+                            String[] cols = f.split(";", 4);
+                            if (cols.length == 4) {
+                                modelo.addRow(new Object[]{cols[0], cols[1], cols[2], cols[3]});
+                            }
+                        }
+                    } else {
+                        JOptionPane.showMessageDialog(GestionElecciones.this, "No se pudieron cargar: " + resp);
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(GestionElecciones.this, "Error al listar: " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void cambiarEstadoSeleccionado(String nuevoEstado) {
+        int fila = tablaElecciones.getSelectedRow();
+        if (fila < 0) {
+            JOptionPane.showMessageDialog(this, "Selecciona una elección de la tabla primero.", "Aviso", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        String id = tablaElecciones.getValueAt(fila, 0).toString();
+        String nombre = tablaElecciones.getValueAt(fila, 1).toString();
+
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "¿Cambiar estado de '" + nombre + "' a " + nuevoEstado + "?",
+                "Confirmar cambio",
+                JOptionPane.YES_NO_OPTION
+        );
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws IOException {
+                return cliente.solicitar("CAMBIAR_ESTADO_ELECCION|" + id + "|" + nuevoEstado);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    String resp = get();
+                    if (resp.startsWith("OK|")) {
+                        JOptionPane.showMessageDialog(GestionElecciones.this, "Estado actualizado a " + nuevoEstado);
+                        cargarElecciones();
+                    } else {
+                        JOptionPane.showMessageDialog(
+                                GestionElecciones.this,
+                                "No se permitió el cambio (" + resp + ").\nRecuerda el orden: BORRADOR -> ABIERTA -> CERRADA -> PUBLICADA",
+                                "Acción no permitida",
+                                JOptionPane.WARNING_MESSAGE
+                        );
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(GestionElecciones.this, "Error de red: " + ex.getMessage());
+                }
+            }
+        }.execute();
     }
 
     /**
